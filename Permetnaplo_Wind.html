@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hazikerti Permetezési Napló</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 900px; margin: auto; padding: 10px; }
+    .tabs { display: flex; flex-wrap: wrap; margin-bottom: 10px; }
+    .tab-btn { flex: 1; padding: 10px; text-align: center; background: #ddd; border: 1px solid #ccc; cursor: pointer; font-size: 14px; }
+    .tab-btn.active { background: #4CAF50; color: #fff; }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #ddd; padding: 6px; font-size: 13px; vertical-align: top; }
+    th { background: #f2f2f2; cursor: pointer; }
+    input, select, textarea { width: 100%; padding: 5px; margin: 4px 0; box-sizing: border-box; font-size: 14px; }
+    select[multiple] { height: 90px; }
+    button { background: #4CAF50; color: white; padding: 8px; border: none; cursor: pointer; margin: 6px 0; width: 100%; font-size: 14px; }
+    button:hover { background: #45a049; }
+    .small-btn { padding: 4px 6px; width: auto; font-size: 11px; }
+    .warn { color: #d84315; font-weight: bold; }
+    .low { background: #fff3cd; }
+    .zero { background: #f8d7da; }
+    .filter-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+    .filter-row select, .filter-row input { width: auto; min-width: 120px; }
+    .sortable::after { content: ' ⇅'; font-size: 11px; color: #666; }
+    .row-editing { background: #e3f2fd; }
+    fieldset { border: 1px solid #ccc; padding: 6px; margin-top: 6px; }
+    fieldset legend { font-size: 12px; padding: 0 4px; }
+    .evi-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 4px 8px; align-items: center; }
+    .disabled { opacity: 0.6; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <h2>Hazikerti Permetezési Napló</h2>
+  <div class="tabs">
+    <div class="tab-btn active" onclick="showTab('beszerzes')">Beszerzés</div>
+    <div class="tab-btn" onclick="showTab('permet')">Permetezés</div>
+    <div class="tab-btn" onclick="showTab('osszefoglal')">Készlet összesítő</div>
+    <div class="tab-btn" onclick="showTab('evi')">ÉVI lejáratok</div>
+    <div class="tab-btn" onclick="showTab('szerOssz')">Szer összesítő</div>
+  </div>
+
+  <!-- 1. BESZERZÉS TAB -->
+  <div id="beszerzes" class="tab-content active">
+    <h3>Beszerzés rögzítése (nyitókészlet + vásárlások)</h3>
+    <input type="text" id="ujSzerNev" placeholder="Szer neve (pl. Score 250 EC)">
+    <div style="display:flex; gap:5px;">
+      <input type="text" id="ujSzerMennyiseg" placeholder="Beszerzett mennyiség (pl. 100)">
+      <select id="ujSzerEgyseg" style="max-width:90px;">
+        <option value="ml">ml</option>
+        <option value="g">g</option>
+      </select>
+    </div>
+    <button onclick="hozzaadBeszerzes()">Beszerzés mentése</button>
+
+    <h4>Beszerzések listája</h4>
+    <table>
+      <thead>
+        <tr><th>Szer neve</th><th>Mennyiség</th><th>Mértékegység</th><th></th></tr>
+      </thead>
+      <tbody id="beszerzesTabla"></tbody>
+    </table>
+
+    <h4>Szernevek (átnevezéshez)</h4>
+    <table>
+      <thead>
+        <tr><th>Eredeti név</th><th>Új név</th><th></th></tr>
+      </thead>
+      <tbody id="nevekTabla"></tbody>
+    </table>
+
+    <h3>Kultúrák listája (előre megadva)</h3>
+    <input type="text" id="ujKulturaNev" placeholder="Új kultúra (pl. almafa)">
+    <button onclick="hozzaadKulturat()">Kultúra hozzáadása</button>
+    <table>
+      <thead>
+        <tr><th>Kultúra neve</th><th></th></tr>
+      </thead>
+      <tbody id="kulturakTabla"></tbody>
+    </table>
+  </div>
+
+  <!-- 2. PERMETEZÉS TAB -->
+  <div id="permet" class="tab-content">
+    <h3>Új permetezés rögzítése</h3>
+    <label>Dátum:</label>
+    <input type="date" id="datum" oninput="frissitPermetFormAllapot()">
+
+    <label>Kultúrák (többet is választhatsz):</label>
+    <select id="kulturakSelect" multiple onchange="frissitEviKulturaLista(); frissitPermetFormAllapot();"></select>
+
+    <fieldset id="eviKulturaMezo" class="disabled">
+      <legend>Kultúrák ÉVI‑je (nap)</legend>
+      <div id="eviKulturaLista" class="evi-grid"></div>
+    </fieldset>
+
+    <div id="permetTovabbiMezok" class="disabled">
+      <label>Választott szer:</label>
+      <select id="szerSelect" onchange="mutatMaradek(); frissitFelhasznaltLabelt();">
+        <option value="">-- Válassz szert --</option>
+      </select>
+      <div id="maradekInfo" class="warn"></div>
+
+      <label id="felhasznaltLabel">Felhasznált mennyiség:</label>
+      <input type="text" id="felhasznalt" placeholder="pl. 5 vagy 100">
+
+      <label>Dózis (szükség esetén):</label>
+      <input type="text" id="dozis" placeholder="pl. 0,03% vagy 0,5 l/ha">
+      <label>Terület (m²):</label>
+      <input type="text" id="terulet" placeholder="pl. 50 (összterület)">
+      <label>Megjegyzés:</label>
+      <textarea id="megj" placeholder="károsító, időjárás, stb."></textarea>
+
+      <button onclick="hozzaadPermetezes()">Permetezés mentése</button>
+    </div>
+
+    <h4>Napló</h4>
+    <div class="filter-row">
+      <button class="small-btn" onclick="exportNaploCSV()">Napló exportálása CSV‑be</button>
+      <label class="small-btn" style="background:#777;">
+        Napló betöltése CSV‑ből
+        <input type="file" id="naploCsvFile" accept=".csv" style="display:none" onchange="importNaploCSV(event)">
+      </label>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Dátum</th>
+          <th>Kultúrák</th>
+          <th>Szer</th>
+          <th>Felhasznált</th>
+          <th>Kultúrák + ÉVI</th>
+          <th>Terület</th>
+          <th>Dózis</th>
+          <th>Megjegyzés</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="naploTabla"></tbody>
+    </table>
+  </div>
+
+  <!-- 3. KÉSZLET ÖSSZESÍTŐ TAB -->
+  <div id="osszefoglal" class="tab-content">
+    <h3>Aktuális készlet összesítő</h3>
+    <p>Itt látod szernevenként, egységgel együtt: összes beszerzés – összes felhasználás.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Szer neve</th>
+          <th>Mértékegység</th>
+          <th>Összes beszerzés</th>
+          <th>Összes felhasználás</th>
+          <th>Jelenlegi maradék</th>
+        </tr>
+      </thead>
+      <tbody id="osszefoglaloTabla"></tbody>
+    </table>
+  </div>
+
+  <!-- 4. ÉVI LEJÁRATOK TAB -->
+  <div id="evi" class="tab-content">
+    <h3>ÉVI lejáratok kultúránként</h3>
+    <div class="filter-row">
+      <div>
+        <label for="eviKulturaFilter">Kultúrák szűrése (több is):</label>
+        <select id="eviKulturaFilter" multiple onchange="frissitEviTablat()"></select>
+      </div>
+      <div>
+        <label for="eviSzerFilter">Szer szűrő:</label>
+        <select id="eviSzerFilter" onchange="frissitEviTablat()">
+          <option value="">(mind)</option>
+        </select>
+      </div>
+    </div>
+    <div class="filter-row">
+      <div>
+        <label>Permetezés dátuma (tól‑ig):</label>
+        <input type="date" id="eviDatumTol" onchange="frissitEviTablat()">
+        <input type="date" id="eviDatumIg" onchange="frissitEviTablat()">
+      </div>
+      <div>
+        <label>Lejárat dátuma (tól‑ig):</label>
+        <input type="date" id="eviLejarTol" onchange="frissitEviTablat()">
+        <input type="date" id="eviLejarIg" onchange="frissitEviTablat()">
+      </div>
+    </div>
+    <table id="eviTabla">
+      <thead>
+        <tr>
+          <th class="sortable" onclick="sortEvi(0)">Kultúra</th>
+          <th class="sortable" onclick="sortEvi(1)">Szer</th>
+          <th class="sortable" onclick="sortEvi(2)">Permetezés dátuma</th>
+          <th class="sortable" onclick="sortEvi(3)">ÉVI (nap)</th>
+          <th class="sortable" onclick="sortEvi(4)">Lejárat dátuma</th>
+        </tr>
+      </thead>
+      <tbody id="eviTablaBody"></tbody>
+    </table>
+  </div>
+
+  <!-- 5. SZER ÖSSZESÍTŐ TAB -->
+  <div id="szerOssz" class="tab-content">
+    <h3>Permetezések szer szerint</h3>
+    <div class="filter-row">
+      <div>
+        <label for="szerOsszSzerSelect">Szer:</label>
+        <select id="szerOsszSzerSelect" onchange="frissitSzerOsszTablat()">
+          <option value="">(válassz szert)</option>
+        </select>
+      </div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Dátum</th>
+          <th>Kultúrák</th>
+          <th>Felhasznált</th>
+          <th>Megjegyzés</th>
+        </tr>
+      </thead>
+      <tbody id="szerOsszTabla"></tbody>
+    </table>
+  </div>
+
+  <script>
+    function parseMennyiseg(str) {
+      if (!str) return NaN;
+      str = String(str).replace(',', '.').trim();
+      return parseFloat(str);
+    }
+
+    let beszerzesek = JSON.parse(localStorage.getItem('permetBeszerzesek') || '[]');
+    let naplo = JSON.parse(localStorage.getItem('permetNaplo') || '[]');
+    let kulturak = JSON.parse(localStorage.getItem('permetKulturak') || '[]');
+
+    function showTab(id) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+      const map = { beszerzes: 0, permet: 1,osszefoglal: 2,evi: 3,szerOssz:4 };
+      const idx = map[id];
+      document.querySelectorAll('.tab-btn')[idx].classList.add('active');
+      document.getElementById(id).classList.add('active');
+      if (id === 'osszefoglal') frissitOsszefoglalot();
+      if (id === 'evi') initEviFilters();
+      if (id === 'szerOssz') initSzerOsszSzerSelect();
+    }
+
+    // --- Kultúrák ---
+    function mentKulturak() {
+      localStorage.setItem('permetKulturak', JSON.stringify(kulturak));
+      frissitKulturakTablat();
+      frissitKulturakSelectet();
+    }
+
+    function hozzaadKulturat() {
+      const nev = document.getElementById('ujKulturaNev').value.trim();
+      if (!nev) { alert('Adj meg egy kultúranevet!'); return; }
+      if (!kulturak.includes(nev)) kulturak.push(nev);
+      document.getElementById('ujKulturaNev').value = '';
+      mentKulturak();
+    }
+
+    function torolKultura(nev) {
+      if (!confirm(`Biztosan törlöd a "${nev}" kultúrát a listából?`)) return;
+      kulturak = kulturak.filter(k => k !== nev);
+      mentKulturak();
+    }
+
+    function frissitKulturakTablat() {
+      const tbody = document.getElementById('kulturakTabla');
+      tbody.innerHTML = '';
+      if (kulturak.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="2">Nincs rögzített kultúra.</td></tr>';
+        return;
+      }
+      kulturak.slice().sort().forEach(nev => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${nev}</td>
+          <td><button class="small-btn" onclick="torolKultura('${nev.replace(/'/g,"\\'")}')">Törlés</button></td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function frissitKulturakSelectet() {
+      const select = document.getElementById('kulturakSelect');
+      const kivalasztottak = Array.from(select.selectedOptions || []).map(o => o.value);
+      select.innerHTML = '';
+      kulturak.slice().sort().forEach(nev => {
+        const opt = document.createElement('option');
+        opt.value = nev;
+        opt.textContent = nev;
+        if (kivalasztottak.includes(nev)) opt.selected = true;
+        select.appendChild(opt);
+      });
+      frissitPermetFormAllapot();
+    }
+
+    // --- Permetezés mezők aktiválása/inaktiválása ---
+    function frissitPermetFormAllapot() {
+      const datum = document.getElementById('datum').value;
+      const kulturaSelect = document.getElementById('kulturakSelect');
+      const valasztottKulturak = Array.from(kulturaSelect.selectedOptions).map(o => o.value);
+      const vanKultura = valasztottKulturak.length > 0;
+      const eviFS = document.getElementById('eviKulturaMezo');
+      const tovabbi = document.getElementById('permetTovabbiMezok');
+
+      if (vanKultura && datum) {
+        eviFS.classList.remove('disabled');
+        tovabbi.classList.remove('disabled');
+        Array.from(eviFS.querySelectorAll('input')).forEach(i => i.disabled = false);
+        Array.from(tovabbi.querySelectorAll('input,select,textarea,button')).forEach(i => i.disabled = false);
+      } else {
+        eviFS.classList.add('disabled');
+        tovabbi.classList.add('disabled');
+        Array.from(eviFS.querySelectorAll('input')).forEach(i => i.disabled = true);
+        Array.from(tovabbi.querySelectorAll('input,select,textarea,button')).forEach(i => i.disabled = true);
+      }
+    }
+
+    function frissitEviKulturaLista() {
+      const kont = document.getElementById('eviKulturaLista');
+      const kulturaSelect = document.getElementById('kulturakSelect');
+      const valasztott = Array.from(kulturaSelect.selectedOptions).map(o => o.value);
+      kont.innerHTML = '';
+      valasztott.forEach(k => {
+        const label = document.createElement('div');
+        label.textContent = k;
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.min = '0';
+        input.step = '1';
+        input.placeholder = 'ÉVI (nap)';
+        input.dataset.kultura = k;
+        kont.appendChild(label);
+        kont.appendChild(input);
+      });
+      frissitPermetFormAllapot();
+    }
+
+    function eviKulturaInputokbolSzoveg() {
+      const kont = document.getElementById('eviKulturaLista');
+      const inputs = Array.from(kont.querySelectorAll('input[data-kultura]'));
+      const reszletek = [];
+      inputs.forEach(inp => {
+        const kult = inp.dataset.kultura;
+        const nap = parseInt(inp.value.trim(), 10);
+        if (!kult || isNaN(nap) || nap < 0) return;
+        reszletek.push(`${kult}:${nap}`);
+      });
+      return reszletek.join('; ');
+    }
+
+    // --- Beszerzés ---
+    function mentBeszerzesek() {
+      localStorage.setItem('permetBeszerzesek', JSON.stringify(beszerzesek));
+      frissitBeszerzesTablat();
+      frissitNevekTablat();
+      frissitSzerSelectet();
+      mutatMaradek();
+      frissitOsszefoglalot();
+      initSzerOsszSzerSelect();
+    }
+
+    function hozzaadBeszerzes() {
+      const nev = document.getElementById('ujSzerNev').value.trim();
+      const mennyStr = document.getElementById('ujSzerMennyiseg').value;
+      const egyseg = document.getElementById('ujSzerEgyseg').value;
+      const menny = parseMennyiseg(mennyStr);
+      if (!nev || isNaN(menny) || menny <= 0) {
+        alert('Adj meg érvényes szernevet és beszerzett mennyiséget!');
+        return;
+      }
+      const letezo = beszerzesek.find(b => b.szer === nev);
+      if (letezo && letezo.egyseg !== egyseg) {
+        alert(`A(z) "${nev}" szer már ${letezo.egyseg} egységgel szerepel. Egységet nem lehet keverni.`);
+        return;
+      }
+      const uj = { id: Date.now(), szer: nev, mennyiseg: menny, egyseg };
+      beszerzesek.push(uj);
+      document.getElementById('ujSzerNev').value = '';
+      document.getElementById('ujSzerMennyiseg').value = '';
+      mentBeszerzesek();
+    }
+
+    function torolBeszerzes(id) {
+      if (!confirm('Biztosan törlöd ezt a beszerzést?')) return;
+      beszerzesek = beszerzesek.filter(b => b.id !== id);
+      mentBeszerzesek();
+    }
+
+    function frissitBeszerzesTablat() {
+      const tbody = document.getElementById('beszerzesTabla');
+      tbody.innerHTML = '';
+      if (beszerzesek.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4">Nincs rögzített beszerzés.</td></tr>';
+        return;
+      }
+      beszerzesek.forEach(b => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${b.szer}</td>
+          <td>${b.mennyiseg.toFixed(2)}</td>
+          <td>${b.egyseg}</td>
+          <td><button class="small-btn" onclick="torolBeszerzes(${b.id})">Törlés</button></td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    // --- Szernevek + átnevezés ---
+    function szerNevek() {
+      const set = new Set();
+      beszerzesek.forEach(b => set.add(b.szer));
+      naplo.forEach(n => set.add(n.szer));
+      return Array.from(set).sort();
+    }
+
+    function frissitNevekTablat() {
+      const tbody = document.getElementById('nevekTabla');
+      tbody.innerHTML = '';
+      const nevek = szerNevek();
+      if (nevek.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="3">Nincs még szer a rendszerben.</td></tr>';
+        return;
+      }
+      nevek.forEach(nev => {
+        const tr = document.createElement('tr');
+        const inputId = 'ujNev_' + btoa(nev).replace(/=/g,'');
+        tr.innerHTML = `
+          <td>${nev}</td>
+          <td><input type="text" id="${inputId}" placeholder="Új név, ha át akarod nevezni"></td>
+          <td><button class="small-btn" onclick="atnevezSzer('${nev.replace(/'/g,"\\'")}','${inputId}')">Átnevezés</button></td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function atnevezSzer(regiNev, inputId) {
+      const ujNev = document.getElementById(inputId).value.trim();
+      if (!ujNev) { alert('Adj meg új nevet!'); return; }
+      if (ujNev === regiNev) { alert('Az új név megegyezik a régivel.'); return; }
+      if (!confirm(`Biztosan átnevezed a "${regiNev}" szert erre: "${ujNev}"?`)) return;
+      beszerzesek.forEach(b => { if (b.szer === regiNev) b.szer = ujNev; });
+      naplo.forEach(n => { if (n.szer === regiNev) n.szer = ujNev; });
+      mentBeszerzesek();
+      mentNaplo();
+    }
+
+    // --- Permetezés + napló ---
+    function mentNaplo() {
+      localStorage.setItem('permetNaplo', JSON.stringify(naplo));
+      frissitNaploTablat();
+      mutatMaradek();
+      frissitOsszefoglalot();
+      frissitNevekTablat();
+      frissitSzerSelectet();
+      initEviFilters();
+      initSzerOsszSzerSelect();
+    }
+
+    function hozzaadPermetezes() {
+      const datum = document.getElementById('datum').value;
+      const kulturaSelect = document.getElementById('kulturakSelect');
+      const valasztottKulturak = Array.from(kulturaSelect.selectedOptions).map(o => o.value);
+      const szer = document.getElementById('szerSelect').value;
+      const felhStr = document.getElementById('felhasznalt').value;
+      const felhasznalt = parseMennyiseg(felhStr);
+
+      if (!datum || valasztottKulturak.length === 0 || !szer || isNaN(felhasznalt) || felhasznalt <= 0) {
+        alert('Dátum, legalább egy kultúra, szer és érvényes felhasznált mennyiség kell!');
+        return;
+      }
+
+      const egyseg = szerEgysege(szer);
+      if (!egyseg) {
+        alert('Ehhez a szerhez még nincs beszerzés (és mértékegység) rögzítve.');
+        return;
+      }
+
+      const maradekUtan = kiszamitMaradek(szer);
+      if (maradekUtan !== null && felhasznalt > maradekUtan) {
+        if (!confirm(`A felhasználás (${felhasznalt} ${egyseg}) nagyobb, mint a várható maradék (${maradekUtan} ${egyseg}). Biztos?`)) {
+          return;
+        }
+      }
+
+      const kulturaEviStr = eviKulturaInputokbolSzoveg();
+
+      const uj = {
+        id: Date.now(),
+        datum,
+        kulturaLista: valasztottKulturak,
+        kulturaSzoveg: valasztottKulturak.join(' + '),
+        szer,
+        felhasznalt: felhasznalt,
+        egyseg,
+        kulturaEvi: kulturaEviStr,
+        dozis: document.getElementById('dozis').value.trim(),
+        terulet: document.getElementById('terulet').value.trim(),
+        megj: document.getElementById('megj').value.trim()
+      };
+      naplo.unshift(uj);
+
+      document.getElementById('felhasznalt').value = '';
+      document.getElementById('dozis').value = '';
+      document.getElementById('terulet').value = '';
+      document.getElementById('megj').value = '';
+      document.getElementById('kulturakSelect').selectedIndex = -1;
+      document.getElementById('eviKulturaLista').innerHTML = '';
+      frissitPermetFormAllapot();
+
+      mentNaplo();
+    }
+
+    function torolSor(id) {
+      if (!confirm('Biztosan törlöd ezt a bejegyzést?')) return;
+      naplo = naplo.filter(s => s.id !== id);
+      mentNaplo();
+    }
+
+    function szerkesztSor(id) {
+      const tbody = document.getElementById('naploTabla');
+      const sorIndex = naplo.findIndex(s => s.id === id);
+      if (sorIndex === -1) return;
+      const adat = naplo[sorIndex];
+
+      tbody.querySelectorAll('tr').forEach(tr => tr.classList.remove('row-editing'));
+
+      const tr = Array.from(tbody.children).find(r => r.dataset.id == id);
+      if (!tr) return;
+      tr.classList.add('row-editing');
+
+      tr.innerHTML = `
+        <td><input type="date" id="edit_datum_${id}" value="${adat.datum}"></td>
+        <td><input type="text" id="edit_kultura_${id}" value="${adat.kulturaSzoveg || ''}"></td>
+        <td><input type="text" id="edit_szer_${id}" value="${adat.szer}"></td>
+        <td><input type="text" id="edit_felh_${id}" value="${adat.felhasznalt}"></td>
+        <td><input type="text" id="edit_kulturaEvi_${id}" value="${adat.kulturaEvi || ''}"></td>
+        <td><input type="text" id="edit_terulet_${id}" value="${adat.terulet || ''}"></td>
+        <td><input type="text" id="edit_dozis_${id}" value="${adat.dozis || ''}"></td>
+        <td><input type="text" id="edit_megj_${id}" value="${adat.megj || ''}"></td>
+        <td>
+          <button class="small-btn" onclick="mentSzerkesztes(${id})">Mentés</button>
+          <button class="small-btn" onclick="frissitNaploTablat()">Mégse</button>
+        </td>
+      `;
+    }
+
+    function mentSzerkesztes(id) {
+      const idx = naplo.findIndex(s => s.id === id);
+      if (idx === -1) return;
+      const adat = naplo[idx];
+
+      const datum = document.getElementById(`edit_datum_${id}`).value;
+      const kulturaSzoveg = document.getElementById(`edit_kultura_${id}`).value.trim();
+      const szer = document.getElementById(`edit_szer_${id}`).value.trim();
+      const felhStr = document.getElementById(`edit_felh_${id}`).value;
+      const felhasznalt = parseMennyiseg(felhStr);
+      const kulturaEviStr = document.getElementById(`edit_kulturaEvi_${id}`).value.trim();
+      const terulet = document.getElementById(`edit_terulet_${id}`).value.trim();
+      const dozis = document.getElementById(`edit_dozis_${id}`).value.trim();
+      const megj = document.getElementById(`edit_megj_${id}`).value.trim();
+
+      if (!datum || !kulturaSzoveg || !szer || isNaN(felhasznalt) || felhasznalt <= 0) {
+        alert('Dátum, kultúra, szer és érvényes felhasznált mennyiség kell!');
+        return;
+      }
+
+      const kulturaLista = kulturaSzoveg.split('+').map(x => x.trim()).filter(x => x);
+
+      adat.datum = datum;
+      adat.kulturaSzoveg = kulturaSzoveg;
+      adat.kulturaLista = kulturaLista;
+      adat.szer = szer;
+      adat.felhasznalt = felhasznalt;
+      adat.kulturaEvi = kulturaEviStr;
+      adat.terulet = terulet;
+      adat.dozis = dozis;
+      adat.megj = megj;
+
+      mentNaplo();
+    }
+
+    function frissitNaploTablat() {
+      const tbody = document.getElementById('naploTabla');
+      tbody.innerHTML = '';
+      if (naplo.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9">Nincs még rögzített permetezés.</td></tr>';
+        return;
+      }
+      naplo.forEach(sor => {
+        const felStr = `${Number(sor.felhasznalt).toFixed(2)} ${sor.egyseg || ''}`;
+        const tr = document.createElement('tr');
+        tr.dataset.id = sor.id;
+        tr.innerHTML = `
+          <td>${sor.datum}</td>
+          <td>${sor.kulturaSzoveg || ''}</td>
+          <td>${sor.szer}</td>
+          <td>${felStr}</td>
+          <td>${sor.kulturaEvi || ''}</td>
+          <td>${sor.terulet || ''}</td>
+          <td>${sor.dozis || ''}</td>
+          <td>${sor.megj || ''}</td>
+          <td>
+            <button class="small-btn" onclick="szerkesztSor(${sor.id})">Szerkesztés</button>
+            <button class="small-btn" onclick="torolSor(${sor.id})">Törlés</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    // --- CSV EXPORT / IMPORT (napló) ---
+    function naploToCSV() {
+      const fejlec = [
+        'id','datum','kulturaSzoveg','kulturaLista','szer',
+        'felhasznalt','egyseg','kulturaEvi','dozis','terulet','megj'
+      ];
+      const sorok = naplo.map(s => {
+        return [
+          s.id,
+          s.datum || '',
+          s.kulturaSzoveg || '',
+          (s.kulturaLista || []).join(' + '),
+          s.szer || '',
+          s.felhasznalt != null ? String(s.felhasznalt).replace('.',',') : '',
+          s.egyseg || '',
+          s.kulturaEvi || '',
+          s.dozis || '',
+          s.terulet || '',
+          (s.megj || '').replace(/\r?\n/g,' ')
+        ];
+      });
+      const mindenSor = [fejlec, ...sorok];
+      return mindenSor.map(r => r.map(escapeCsvCell).join(';')).join('\r\n');
+    }
+
+    function escapeCsvCell(v) {
+      if (v == null) return '';
+      let s = String(v);
+      if (s.includes('"') || s.includes(';') || s.includes('\n')) {
+        s = '"' + s.replace(/"/g,'""') + '"';
+      }
+      return s;
+    }
+
+    function exportNaploCSV() {
+      if (!naplo.length) {
+        alert('Nincs exportálható napló.');
+        return;
+      }
+      const csv = naploToCSV();
+      const blob = new Blob(["\uFEFF" + csv], {  // BOM az ékezetekhez
+        type: 'text/csv;charset=utf-8;'
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'permetezesi_naplo.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function importNaploCSV(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const text = e.target.result;
+        const ujNaplo = parseCsvToNaplo(text);
+        if (!ujNaplo) {
+          alert('Nem sikerült értelmezni a CSV‑t.');
+          return;
+        }
+        if (!confirm('A CSV betöltése felülírja a jelenlegi naplót. Biztos?')) return;
+        naplo = ujNaplo;
+        mentNaplo();
+        alert('Napló sikeresen betöltve CSV‑ből.');
+      };
+      reader.readAsText(file, 'utf-8');
+      event.target.value = '';
+    }
+
+    function parseCsvToNaplo(csvText) {
+      const lines = csvText.split(/\r?\n/).filter(l => l.trim().length > 0);
+      if (!lines.length) return null;
+      const fejlec = lines[0].split(';').map(unescapeCsvCell);
+      const idx = (nev) => fejlec.indexOf(nev);
+      const nap = [];
+      for (let i=1;i<lines.length;i++) {
+        const cells = splitCsvLine(lines[i]);
+        if (!cells.length) continue;
+        const cell = (nev) => {
+          const j = idx(nev);
+          return j >= 0 && j < cells.length ? unescapeCsvCell(cells[j]) : '';
+        };
+        const idStr = cell('id');
+        const id = idStr || (Date.now() + i).toString();
+        const datum = cell('datum');
+        const kulturaSzoveg = cell('kulturaSzoveg');
+        const kulturaListaStr = cell('kulturaLista');
+        const kulturaLista = kulturaListaStr ? kulturaListaStr.split('+').map(x=>x.trim()).filter(x=>x) : [];
+        const szer = cell('szer');
+        const felhStr = cell('felhasznalt').replace(',','.');
+        const felhasznalt = felhStr ? parseFloat(felhStr) : null;
+        const egyseg = cell('egyseg');
+        const kulturaEvi = cell('kulturaEvi');
+        const dozis = cell('dozis');
+        const terulet = cell('terulet');
+        const megj = cell('megj');
+
+        nap.push({
+          id,
+          datum,
+          kulturaSzoveg,
+          kulturaLista,
+          szer,
+          felhasznalt,
+          egyseg,
+          kulturaEvi,
+          dozis,
+          terulet,
+          megj
+        });
+      }
+      return nap;
+    }
+
+    function splitCsvLine(line) {
+      const res = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let i=0;i<line.length;i++) {
+        const ch = line[i];
+        if (inQuotes) {
+          if (ch === '"') {
+            if (i+1 < line.length && line[i+1] === '"') {
+              cur += '"';
+              i++;
+            } else {
+              inQuotes = false;
+            }
+          } else {
+            cur += ch;
+          }
+        } else {
+          if (ch === ';') {
+            res.push(cur);
+            cur = '';
+          } else if (ch === '"') {
+            inQuotes = true;
+          } else {
+            cur += ch;
+          }
+        }
+      }
+      res.push(cur);
+      return res;
+    }
+
+    function unescapeCsvCell(v) {
+      if (v == null) return '';
+      let s = String(v);
+      if (s.startsWith('"') && s.endsWith('"')) {
+        s = s.slice(1,-1).replace(/""/g,'"');
+      }
+      return s;
+    }
+
+    // --- Készlet logika egységgel ---
+    function szerEgysege(nev) {
+      const b = beszerzesek.find(x => x.szer === nev);
+      return b ? b.egyseg : null;
+    }
+
+    function osszBeszerzes(nev) {
+      let sum = 0;
+      beszerzesek.forEach(b => { if (b.szer === nev) sum += b.mennyiseg || 0; });
+      return +sum.toFixed(2);
+    }
+
+    function osszFelhasznalas(nev) {
+      let sum = 0;
+      naplo.forEach(sor => { if (sor.szer === nev) sum += Number(sor.felhasznalt) || 0; });
+      return +sum.toFixed(2);
+    }
+
+    function kiszamitMaradek(nev) {
+      const beszer = osszBeszerzes(nev);
+      const felhasz = osszFelhasznalas(nev);
+      if (beszer === 0 && felhasz === 0) return null;
+      return +(beszer - felhasz).toFixed(2);
+    }
+
+    function mutatMaradek() {
+      const nev = document.getElementById('szerSelect').value;
+      const div = document.getElementById('maradekInfo');
+      if (!nev) { div.textContent = ''; return; }
+      const maradek = kiszamitMaradek(nev);
+      const egyseg = szerEgysege(nev) || '';
+      if (maradek === null) {
+        div.textContent = 'Ehhez a szerhez még nincs beszerzés rögzítve.';
+      } else if (maradek <= 0) {
+        div.textContent = `FIGYELEM: nincs maradék készlet (${maradek} ${egyseg}).`;
+      } else {
+        div.textContent = `Jelenlegi becsült maradék: ${maradek} ${egyseg}.`;
+      }
+    }
+
+    function frissitFelhasznaltLabelt() {
+      const nev = document.getElementById('szerSelect').value;
+      const egyseg = szerEgysege(nev);
+      const label = document.getElementById('felhasznaltLabel');
+      if (!nev || !egyseg) {
+        label.textContent = 'Felhasznált mennyiség:';
+      } else {
+        label.textContent = `Felhasznált mennyiség (${egyseg}):`;
+      }
+    }
+
+    function frissitSzerSelectet() {
+      const select = document.getElementById('szerSelect');
+      const aktualis = select.value;
+      select.innerHTML = '<option value="">-- Válassz szert --</option>';
+      const nevek = szerNevek();
+      nevek.forEach(nev => {
+        const opt = document.createElement('option');
+        opt.value = nev;
+        const egyseg = szerEgysege(nev);
+        opt.textContent = egyseg ? `${nev} (${egyseg})` : nev;
+        if (nev === aktualis) opt.selected = true;
+        select.appendChild(opt);
+      });
+    }
+
+    // --- Készlet összesítő ---
+    function frissitOsszefoglalot() {
+      const tbody = document.getElementById('osszefoglaloTabla');
+      tbody.innerHTML = '';
+      const nevek = szerNevek();
+      if (nevek.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5">Nincs rögzített szer.</td></tr>';
+        return;
+      }
+      nevek.forEach(nev => {
+        const egyseg = szerEgysege(nev) || '';
+        const beszer = osszBeszerzes(nev);
+        const felhasz = osszFelhasznalas(nev);
+        const marad = +(beszer - felhasz).toFixed(2);
+        const tr = document.createElement('tr');
+        let cls = '';
+        if (marad <= 0) cls = 'zero';
+        tr.className = cls;
+        tr.innerHTML = `
+          <td>${nev}</td>
+          <td>${egyseg}</td>
+          <td>${beszer.toFixed(2)}</td>
+          <td>${felhasz.toFixed(2)}</td>
+          <td>${marad.toFixed(2)}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    // --- ÉVI lejáratok ---
+    function parseKulturaEviToEntries() {
+      const entries = [];
+      naplo.forEach(sor => {
+        if (!sor.kulturaEvi || !sor.datum) return;
+        const date = sor.datum;
+        const parts = sor.kulturaEvi.split(';');
+        parts.forEach(p => {
+          const txt = p.trim();
+          if (!txt) return;
+          const kv = txt.split(':');
+          if (kv.length < 2) return;
+          const kult = kv[0].trim();
+          const nap = parseInt(kv[1].trim(), 10);
+          if (!kult || isNaN(nap)) return;
+          const expiry = addDaysToDate(date, nap);
+          entries.push({
+            kultura: kult,
+            szer: sor.szer,
+            datum: date,
+            evi: nap,
+            expiry: expiry
+          });
+        });
+      });
+      return entries;
+    }
+
+    function addDaysToDate(dateStr, days) {
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return '';
+      d.setDate(d.getDate() + days);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2,'0');
+      const da = String(d.getDate()).padStart(2,'0');
+      return `${y}-${m}-${da}`;
+    }
+
+    let eviSortCol = 4;
+    let eviSortAsc = false;
+
+    function initEviFilters() {
+      const entries = parseKulturaEviToEntries();
+      const kulturaSet = new Set();
+      const szerSet = new Set();
+      entries.forEach(e => {
+        kulturaSet.add(e.kultura);
+        szerSet.add(e.szer);
+      });
+
+      const kultSel = document.getElementById('eviKulturaFilter');
+      const szerSel = document.getElementById('eviSzerFilter');
+
+      const kivalasztott = Array.from(kultSel.selectedOptions || []).map(o => o.value);
+      kultSel.innerHTML = '';
+      Array.from(kulturaSet).sort().forEach(k => {
+        const opt = document.createElement('option');
+        opt.value = k;
+        opt.textContent = k;
+        if (kivalasztott.includes(k)) opt.selected = true;
+        kultSel.appendChild(opt);
+      });
+
+      const szerAkt = szerSel.value;
+      szerSel.innerHTML = '<option value="">(mind)</option>';
+      Array.from(szerSet).sort().forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = s;
+        opt.textContent = s;
+        if (s === szerAkt) opt.selected = true;
+        szerSel.appendChild(opt);
+      });
+
+      frissitEviTablat();
+    }
+
+    function frissitEviTablat() {
+      const tbody = document.getElementById('eviTablaBody');
+      tbody.innerHTML = '';
+      let entries = parseKulturaEviToEntries();
+      const kultSel = document.getElementById('eviKulturaFilter');
+      const kivalasztottKulturak = Array.from(kultSel.selectedOptions || []).map(o => o.value);
+      const szerFilter = document.getElementById('eviSzerFilter').value;
+      const dtTol = document.getElementById('eviDatumTol').value;
+      const dtIg = document.getElementById('eviDatumIg').value;
+      const lejTol = document.getElementById('eviLejarTol').value;
+      const lejIg = document.getElementById('eviLejarIg').value;
+
+      if (kivalasztottKulturak.length) {
+        entries = entries.filter(e => kivalasztottKulturak.includes(e.kultura));
+      }
+      if (szerFilter) {
+        entries = entries.filter(e => e.szer === szerFilter);
+      }
+      if (dtTol) {
+        entries = entries.filter(e => e.datum >= dtTol);
+      }
+      if (dtIg) {
+        entries = entries.filter(e => e.datum <= dtIg);
+      }
+      if (lejTol) {
+        entries = entries.filter(e => e.expiry >= lejTol);
+      }
+      if (lejIg) {
+        entries = entries.filter(e => e.expiry <= lejIg);
+      }
+
+      entries.sort((a,b) => {
+        const col = eviSortCol;
+        const asc = eviSortAsc ? 1 : -1;
+        if (col === 0) return asc * a.kultura.localeCompare(b.kultura);
+        if (col === 1) return asc * a.szer.localeCompare(b.szer);
+        if (col === 2) return asc * a.datum.localeCompare(b.datum);
+        if (col === 3) return asc * (a.evi - b.evi);
+        if (col === 4) return asc * a.expiry.localeCompare(b.expiry);
+        return 0;
+      });
+      if (entries.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5">Nincs ÉVI adat.</td></tr>';
+        return;
+      }
+      entries.forEach(e => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${e.kultura}</td>
+          <td>${e.szer}</td>
+          <td>${e.datum}</td>
+          <td>${e.evi}</td>
+          <td>${e.expiry}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function sortEvi(colIndex) {
+      if (eviSortCol === colIndex) {
+        eviSortAsc = !eviSortAsc;
+      } else {
+        eviSortCol = colIndex;
+        eviSortAsc = (colIndex !== 4);
+      }
+      frissitEviTablat();
+    }
+
+    // --- Szer összesítő ---
+    function initSzerOsszSzerSelect() {
+      const select = document.getElementById('szerOsszSzerSelect');
+      if (!select) return;
+      const aktualis = select.value;
+      const nevek = szerNevek();
+      select.innerHTML = '<option value="">(válassz szert)</option>';
+      nevek.forEach(nev => {
+        const opt = document.createElement('option');
+        opt.value = nev;
+        const egyseg = szerEgysege(nev);
+        opt.textContent = egyseg ? `${nev} (${egyseg})` : nev;
+        if (nev === aktualis) opt.selected = true;
+        select.appendChild(opt);
+      });
+      frissitSzerOsszTablat();
+    }
+
+    function frissitSzerOsszTablat() {
+      const tbody = document.getElementById('szerOsszTabla');
+      tbody.innerHTML = '';
+      const szerNev = document.getElementById('szerOsszSzerSelect').value;
+      if (!szerNev) {
+        tbody.innerHTML = '<tr><td colspan="4">Válassz egy szert a fenti listából.</td></tr>';
+        return;
+      }
+      const egyseg = szerEgysege(szerNev) || '';
+      const sorok = naplo.filter(s => s.szer === szerNev);
+      if (!sorok.length) {
+        tbody.innerHTML = '<tr><td colspan="4">Ehhez a szerhez nincs rögzített permetezés.</td></tr>';
+        return;
+      }
+      sorok.sort((a,b) => b.datum.localeCompare(a.datum));
+      sorok.forEach(sor => {
+        const felStr = `${Number(sor.felhasznalt).toFixed(2)} ${egyseg}`;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${sor.datum}</td>
+          <td>${sor.kulturaSzoveg || ''}</td>
+          <td>${felStr}</td>
+          <td>${sor.megj || ''}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    // --- TELJES INIT, BIZTOSAN A LAP BETÖLTÉSE UTÁN FUT LE ---
+    function initPermetNaplo() {
+      beszerzesek = JSON.parse(localStorage.getItem('permetBeszerzesek') || '[]');
+      naplo       = JSON.parse(localStorage.getItem('permetNaplo') || '[]');
+      kulturak    = JSON.parse(localStorage.getItem('permetKulturak') || '[]');
+
+      frissitBeszerzesTablat();
+      frissitNevekTablat();
+      frissitKulturakTablat();
+      frissitKulturakSelectet();
+      frissitSzerSelectet();
+      frissitNaploTablat();
+      frissitOsszefoglalot();
+      frissitPermetFormAllapot();
+      initEviFilters();
+      initSzerOsszSzerSelect();
+    }
+
+    window.addEventListener('load', initPermetNaplo);
+  </script>
+</body>
+</html>
