@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="hu">
 <head>
@@ -30,10 +31,55 @@
     fieldset legend { font-size: 12px; padding: 0 4px; }
     .evi-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 4px 8px; align-items: center; }
     .disabled { opacity: 0.6; pointer-events: none; }
+
+    /* PRINT NÉZET – csak a Napló táblázat látszódjon */
+    @media print {
+      body {
+        max-width: 100%;
+        margin: 0;
+        padding: 0;
+        font-size: 11px;
+      }
+
+      .tabs,
+      #beszerzes,
+      #osszefoglal,
+      #evi,
+      #szerOssz,
+      #permet h3,
+      #permet label,
+      #permet input,
+      #permet textarea,
+      #permet select,
+      #permet fieldset,
+      #permet .filter-row label {
+        display: none !important;
+      }
+
+      /* Csak a Napló cím és táblázat maradjon */
+      #permet h4,
+      #permet table {
+        display: block;
+      }
+
+      table {
+        page-break-inside: avoid;
+      }
+    }
   </style>
 </head>
 <body>
   <h2>Hazikerti Permetezési Napló</h2>
+
+  <!-- TELJES ADAT EXPORT / IMPORT GOMBOK -->
+  <div class="filter-row">
+    <button class="small-btn" onclick="exportTeljesAdat()">Teljes adat export (JSON)</button>
+    <label class="small-btn" style="background:#777;">
+      Teljes adat betöltése (JSON)
+      <input type="file" id="teljesAdatFile" accept=".json,application/json" style="display:none" onchange="importTeljesAdat(event)">
+    </label>
+  </div>
+
   <div class="tabs">
     <div class="tab-btn active" onclick="showTab('beszerzes')">Beszerzés</div>
     <div class="tab-btn" onclick="showTab('permet')">Permetezés</div>
@@ -123,6 +169,7 @@
         Napló betöltése CSV‑ből
         <input type="file" id="naploCsvFile" accept=".csv" style="display:none" onchange="importNaploCSV(event)">
       </label>
+      <button class="small-btn" onclick="nyomtatNaplot()">Napló nyomtatása (PDF)</button>
     </div>
 
     <table>
@@ -656,7 +703,7 @@
         return;
       }
       const csv = naploToCSV();
-      const blob = new Blob(["\uFEFF" + csv], {  // BOM az ékezetekhez
+      const blob = new Blob(["\uFEFF" + csv], {
         type: 'text/csv;charset=utf-8;'
       });
       const url = URL.createObjectURL(blob);
@@ -1060,7 +1107,68 @@
       });
     }
 
-    // --- TELJES INIT, BIZTOSAN A LAP BETÖLTÉSE UTÁN FUT LE ---
+    // --- TELJES ADAT EXPORT / IMPORT (JSON) ---
+    function exportTeljesAdat() {
+      const adat = {
+        beszerzesek,
+        naplo,
+        kulturak
+      };
+      const jsonStr = JSON.stringify(adat, null, 2);
+      const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'permetezesi_naplo_teljes_adat.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function importTeljesAdat(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const text = e.target.result;
+          const obj = JSON.parse(text);
+          if (!obj || typeof obj !== 'object') {
+            alert('A JSON nem értelmezhető.');
+            return;
+          }
+          if (!Array.isArray(obj.beszerzesek) || !Array.isArray(obj.naplo) || !Array.isArray(obj.kulturak)) {
+            alert('A JSON nem tartalmazza a szükséges mezőket (beszerzesek, naplo, kulturak).');
+            return;
+          }
+          if (!confirm('A teljes adat betöltése felülírja a jelenlegi adatokat. Biztos?')) return;
+
+          beszerzesek = obj.beszerzesek;
+          naplo       = obj.naplo;
+          kulturak    = obj.kulturak;
+
+          localStorage.setItem('permetBeszerzesek', JSON.stringify(beszerzesek));
+          localStorage.setItem('permetNaplo', JSON.stringify(naplo));
+          localStorage.setItem('permetKulturak', JSON.stringify(kulturak));
+
+          initPermetNaplo();
+          alert('Teljes adat sikeresen betöltve JSON‑ből.');
+        } catch (err) {
+          console.error(err);
+          alert('Hiba történt a JSON feldolgozásakor.');
+        }
+      };
+      reader.readAsText(file, 'utf-8');
+      event.target.value = '';
+    }
+
+    // --- Napló nyomtatása ---
+    function nyomtatNaplot() {
+      window.print();
+    }
+
+    // --- TELJES INIT ---
     function initPermetNaplo() {
       beszerzesek = JSON.parse(localStorage.getItem('permetBeszerzesek') || '[]');
       naplo       = JSON.parse(localStorage.getItem('permetNaplo') || '[]');
